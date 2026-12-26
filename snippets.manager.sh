@@ -19,6 +19,7 @@
 #   (two blank lines, or the next #### title, end a snippet)
 #
 # Internal modes (used by fzf): --list | --preview FILE LINE | --code FILE LINE | --new FILE
+# --dump: every snippet in one pass, for the Raycast extension (raycast_snip).
 # Compatible with macOS /bin/bash 3.2 (no associative arrays).
 
 DIR="${SNIPPETS_DIR:-$HOME/.config/snippets}"
@@ -119,6 +120,48 @@ snippet() {
     }' "$1"
 }
 
+# All snippets in one pass, for other tools (the Raycast extension).
+# Record per snippet, fields separated by \x1f, records ended by \x1e:
+#   file, line, TAG (upper case), title, notes (one per line), code
+# Same rules as list (TAG/title) and snippet (body, notes, code).
+dump() {
+  local f
+  for f in "$DIR"/*.md; do
+    [ -f "$f" ] || continue
+    awk -v file="$f" -v cat="$(category "$f")" '
+      function flush(   i, lo, hi, m, notes, code, s) {
+        if (!start) return
+        m = 0; notes = ""
+        for (i = 1; i <= n; i++) {
+          if (a[i] ~ /^[ \t]*##+([ \t]|$)/) {
+            s = a[i]; sub(/^[ \t]*##+[ \t]*/, "", s)
+            if (s != "") notes = notes (notes == "" ? "" : "\n") s
+          } else b[++m] = a[i]
+        }
+        lo = 1; while (lo <= m && b[lo] ~ /^[ \t]*$/) lo++
+        hi = m;  while (hi >= lo && b[hi] ~ /^[ \t]*$/) hi--
+        code = ""
+        for (i = lo; i <= hi; i++) code = code (i == lo ? "" : "\n") b[i]
+        printf "%s\037%d\037%s\037%s\037%s\037%s\036", file, start, toupper(tag), title, notes, code
+        delete a; delete b; n = 0
+      }
+      /^#### / {
+        flush()
+        start = NR; open = 1; blank = 0
+        title = substr($0, 6); split(title, w, " ")
+        if (w[1] != "" && (w[1] == toupper(w[1]) || tolower(w[1]) == cat)) { tag = w[1]; sub(/^[^ ]+ */, "", title) }
+        else tag = cat
+        if (title == "") title = "(untitled)"
+        next
+      }
+      start && open {
+        if ($0 ~ /^[ \t]*$/) { if (blank) { open = 0; next } blank = 1 } else blank = 0
+        a[++n] = $0
+      }
+      END { flush() }' "$f"
+  done
+}
+
 preview() {
   local file="$1" line="$2" cat code notes title
   cat=$(tag_of "$file" "$line")
@@ -217,6 +260,7 @@ case "${1:-}" in
   --preview) preview "$2" "$3" ;;
   --label) label "$2" "$3" ;;
   --code) snippet "$2" "$3" code ;;
+  --dump) dump ;;
   --new) new_snippet "$2" ;;
   *) tui "$@" ;;
 esac
