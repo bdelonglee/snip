@@ -41,3 +41,5 @@ for f in $(seq 1001 1100); do [[ -f shot.$(printf %04d $f).exr ]] || echo "missi
 
 #### VFX Count frames in a folder
 ls *.exr | wc -l
+
+
